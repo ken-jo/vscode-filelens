@@ -1,3 +1,9 @@
+## 3.3.13 - Copy icons and popup settings
+
+- Show copy icons for the file name and full path by default.
+- Add Copy all and a settings shortcut to the popup title row.
+- Allow copy icons for additional fields in File Lens settings.
+
 ## 3.3.12 - Copy directly from the status bar popup
 
 - Add a Copy action beside each displayed field and a Copy all action beside the title.

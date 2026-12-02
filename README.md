@@ -12,7 +12,7 @@ Check a file's size, type, creation time, modification time and path without lea
 
 Open a file and hover over its size in the status bar. File Lens brings the file name, readable size, type, timestamps and path together in one tooltip. The creation date can also appear beside the size.
 
-Click **Copy** on the right of any field to copy its value, or **Copy all** beside the File Lens title to copy the file's full information.
+Use the copy icons to copy the file name or full path. The title row also has a **Copy all** icon and a gear that opens File Lens settings. Enable **Show Additional Copy Actions** to show copy icons beside the remaining fields.
 
 ![Real VS Code screenshot: File Lens status-bar hover with file size, type and timestamps. The path is masked.](docs/screenshots/statusbar-hover.png)
 
@@ -72,6 +72,7 @@ If you customized settings before 3.3.7, move those values to the corresponding 
 | `fileLens.showBrotli` | `false` | Include Brotli size in the details view. |
 | `fileLens.showGzipInStatusBar` | `false` | Include gzip size in the status bar. |
 | `fileLens.showBrotliInStatusBar` | `false` | Include Brotli size in the status bar. |
+| `fileLens.showAdditionalCopyActions` | `false` | Show copy icons for fields beyond the file name and path. |
 
 For example, show both compressed sizes in the details view and move the status item to the right:
 
