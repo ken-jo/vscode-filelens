@@ -138,7 +138,9 @@ async function main() {
     await workbench.keyboard.press('Control+,');
     await workbench.locator('.settings-editor').waitFor({ timeout: 15000 });
     await workbench.keyboard.type('@ext:ken-jo.file-lens');
-    const settingsCount = workbench.locator('.settings-count-widget').filter({ hasText: /^9 Settings Found$/ });
+    const settingTotal = Object.keys(require('../package.json').contributes.configuration.properties).length;
+    const settingsCount = workbench.locator('.settings-count-widget')
+      .filter({ hasText: new RegExp(`^${settingTotal} Settings Found$`) });
     await settingsCount.waitFor({ timeout: 15000 });
     await settingsCount.click();
     const settingsText = await workbench.locator('.settings-editor').innerText();
