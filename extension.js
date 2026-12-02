@@ -7,6 +7,7 @@ const gzip = promisify(zlib.gzip);
 const brotli = promisify(zlib.brotliCompress);
 const MAX_COMPRESSION_BYTES = 16 * 1024 * 1024;
 const COPY_HOVER_COMMAND = 'fileLens.copyHoverInfo';
+const OPEN_SETTINGS_COMMAND = 'fileLens.openSettings';
 
 let statusBarItem, config, currentInfo, requestId = 0;
 
@@ -17,7 +18,7 @@ function dateText(value) {
 
 function rows(info) {
   const result = [
-    ['File', info.name],
+    ['File name', info.name],
     ['Size', info.prettySize],
     ['Created', dateText(info.ctime)],
     ['Modified', dateText(info.mtime)],
@@ -46,23 +47,26 @@ async function addCompression(info, useGzip, useBrotli) {
 function updateTooltip(info) {
   const tooltip = new vscode.MarkdownString();
   tooltip.supportHtml = true;
-  tooltip.isTrusted = { enabledCommands: [COPY_HOVER_COMMAND] };
+  tooltip.isTrusted = { enabledCommands: [COPY_HOVER_COMMAND, OPEN_SETTINGS_COMMAND] };
+  // The native hover supports VS Code codicons in allowlisted span classes.
+  const iconLink = (href, title, icon) =>
+    `<a href="${href}" title="${title}"><span class="codicon codicon-${icon}"></span></a>`;
   const copyLink = (title, field) => {
     const args = encodeURIComponent(JSON.stringify([info.uri.toString(), field]));
-    const label = title.replaceAll(' ', '&nbsp;');
-    // The native hover sanitizer allows themed span fills, but strips borders.
-    const style = 'color:var(--vscode-badge-foreground);background-color:var(--vscode-badge-background);display:inline-block;border-radius:4px;';
-    return `<a href="command:${COPY_HOVER_COMMAND}?${args}"><span style="${style}">&nbsp;${label}&nbsp;</span></a>`;
+    return iconLink(`command:${COPY_HOVER_COMMAND}?${args}`, title, 'copy');
   };
+  const settingsLink = iconLink(`command:${OPEN_SETTINGS_COMMAND}`, 'File Lens settings', 'gear');
   tooltip.appendMarkdown('<table width="100%"><tbody>');
-  tooltip.appendMarkdown(`<tr><td><strong>File Lens</strong></td><td align="right">${copyLink('Copy all', null)}</td></tr>`);
-  tooltip.appendMarkdown('<tr><td colspan="2"><hr></td></tr>');
+  tooltip.appendMarkdown(`<tr><td><strong>File Lens</strong></td><td width="24" align="right">${copyLink('Copy all', null)}</td><td width="24" align="right">${settingsLink}</td></tr>`);
+  tooltip.appendMarkdown('<tr><td colspan="3"><hr></td></tr>');
   for (const [label, value] of rows(info)) {
     // Keep long segments wrappable and treat all file metadata as literal text.
     const display = value.replace(/[\r\n]/g, ' ').replace(/\S{24}(?=\S)/gu, '$&\u200b');
     const escaped = display.replace(/[&<>|\[\]\\*_~`!:@]/g,
       character => `&#${character.charCodeAt(0)};`);
-    tooltip.appendMarkdown(`<tr><td><strong>${label}</strong><br>${escaped}</td><td align="right">${copyLink('Copy', label)}</td></tr>`);
+    const canCopy = label === 'File name' || label === 'Path' || config.showAdditionalCopyActions;
+    const action = canCopy ? copyLink(`Copy ${label.toLowerCase()}`, label) : '';
+    tooltip.appendMarkdown(`<tr><td><strong>${label}</strong><br>${escaped}</td><td colspan="2" align="right">${action}</td></tr>`);
   }
   tooltip.appendMarkdown('</tbody></table>');
   statusBarItem.tooltip = tooltip;
@@ -117,6 +121,7 @@ function updateConfig() {
     showGzipInStatusBar: settings.get('showGzipInStatusBar'),
     showBrotliInStatusBar: settings.get('showBrotliInStatusBar'),
     showCreatedInStatusBar: settings.get('showCreatedInStatusBar'),
+    showAdditionalCopyActions: settings.get('showAdditionalCopyActions'),
     right: settings.get('displayInfoOnTheRightSideOfStatusBar')
   };
   if (statusBarItem) statusBarItem.dispose();
@@ -189,6 +194,8 @@ function activate(context) {
     vscode.commands.registerCommand('fileLens.copyFilePath', copyFilePath),
     vscode.commands.registerCommand('fileLens.copyFullInfo', copyFullInfo),
     vscode.commands.registerCommand(COPY_HOVER_COMMAND, copyHoverInfo),
+    vscode.commands.registerCommand(OPEN_SETTINGS_COMMAND, () =>
+      vscode.commands.executeCommand('workbench.action.openSettings', '@ext:ken-jo.file-lens')),
     vscode.workspace.onDidSaveTextDocument(updateStatusBarItem),
     vscode.workspace.onDidChangeConfiguration(updateConfig),
     vscode.window.onDidChangeActiveTextEditor(updateStatusBarItem),

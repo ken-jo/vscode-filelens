@@ -5,14 +5,14 @@ const manifest = require('../package.json');
 
 test('File Lens handles custom editor files, hover, selection and stale responses', async () => {
   const callbacks = { commands: {} }, requestedSettings = new Set();
-  let item, displayed, resolveSlow;
+  let item, displayed, resolveSlow, extraCopyActions = false;
   const uri = (name) => ({ scheme: 'file', path: '/' + name, fsPath: '/' + name, toString() { return this.path; } });
   const tabs = { activeTabGroup: { activeTab: { input: { uri: uri('sheet.xlsx') } } }, onDidChangeTabs(fn) { callbacks.tabs = fn; return {}; }, onDidChangeTabGroups() { return {}; } };
   const vscode = {
     ViewColumn: { Active: -1 }, FileType: { File: 1 }, StatusBarAlignment: { Left: 1, Right: 2 },
     MarkdownString: class { constructor() { this.value = ''; } appendMarkdown(v) { this.value += v; } appendText(v) { this.value += v; } },
     window: { tabGroups: tabs, createStatusBarItem() { return item = { show() { this.visible = true; }, hide() { this.visible = false; }, dispose() {} }; }, onDidChangeActiveTextEditor() { return {}; }, showInformationMessage() {}, createWebviewPanel(viewType) { assert.equal(viewType, 'fileLens.details'); displayed = { webview: {} }; return displayed; } },
-    workspace: { fs: { stat(u) { if (u.path === '/slow.pptx') return new Promise(resolve => { resolveSlow = resolve; }); return Promise.resolve({ type: 1, size: 1024, ctime: 1700000000000, mtime: 1700000000000 }); } }, getConfiguration(namespace) { assert.equal(namespace, 'fileLens'); return { get(key) { requestedSettings.add(key); return key === 'showCreatedInStatusBar'; } }; }, onDidSaveTextDocument() { return {}; }, onDidChangeConfiguration() { return {}; } },
+    workspace: { fs: { stat(u) { if (u.path === '/slow.pptx') return new Promise(resolve => { resolveSlow = resolve; }); return Promise.resolve({ type: 1, size: 1024, ctime: 1700000000000, mtime: 1700000000000 }); } }, getConfiguration(namespace) { assert.equal(namespace, 'fileLens'); return { get(key) { requestedSettings.add(key); return key === 'showCreatedInStatusBar' || (key === 'showAdditionalCopyActions' && extraCopyActions); } }; }, onDidSaveTextDocument() { return {}; }, onDidChangeConfiguration(fn) { callbacks.config = fn; return {}; } },
     commands: { registerCommand(name, fn) { callbacks.commands[name] = fn; if (name === 'fileLens.showDetails') callbacks.command = fn; return {}; } }
   };
   const original = Module._load;
@@ -22,14 +22,19 @@ test('File Lens handles custom editor files, hover, selection and stale response
     await new Promise(resolve => setImmediate(resolve));
     assert.deepEqual([...requestedSettings].sort(), Object.keys(manifest.contributes.configuration.properties).map(key => key.replace(/^fileLens\./, '')).sort());
     assert.equal(item.visible, true); assert.match(item.tooltip.value, /sheet.xlsx/); assert.match(item.tooltip.value, /Created/);
-    assert.deepEqual(item.tooltip.isTrusted.enabledCommands, ['fileLens.copyHoverInfo']);
-    assert.match(item.tooltip.value, /<strong>File Lens<\/strong>.*Copy&nbsp;all/);
-    assert.match(item.tooltip.value, /<td colspan="2"><hr>/);
+    assert.deepEqual(item.tooltip.isTrusted.enabledCommands, ['fileLens.copyHoverInfo', 'fileLens.openSettings']);
+    assert.match(item.tooltip.value, /<strong>File Lens<\/strong>[\s\S]*title="Copy all"/);
+    assert.match(item.tooltip.value, /<td colspan="3"><hr>/);
     const targets = [...item.tooltip.value.matchAll(/command:fileLens\.copyHoverInfo\?([^"]*)/g)]
       .map(match => JSON.parse(decodeURIComponent(match[1])));
-    assert.deepEqual(targets.at(-1), ['/sheet.xlsx', 'Path']);
+    assert.deepEqual(targets, [['/sheet.xlsx', null], ['/sheet.xlsx', 'File name'], ['/sheet.xlsx', 'Path']]);
+    assert.match(item.tooltip.value, /codicon-gear/);
+    extraCopyActions = true;
+    callbacks.config();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.match(item.tooltip.value, /title="Copy size"/);
     assert.deepEqual(targets[0], ['/sheet.xlsx', null]);
-    assert.ok(item.tooltip.value.includes('<strong>Path</strong><br>/sheet.xlsx</td><td align="right">'));
+    assert.ok(item.tooltip.value.includes('<strong>Path</strong><br>/sheet.xlsx</td><td colspan="2" align="right">'));
     await callbacks.command(); assert.match(displayed.webview.html, /sheet.xlsx/); assert.equal(item.command, 'workbench.action.showHover');
     await callbacks.command(uri('presentation.pptx')); assert.match(displayed.webview.html, /presentation.pptx/);
     tabs.activeTabGroup.activeTab.input.uri = uri('slow.pptx'); const slow = callbacks.tabs();
@@ -46,7 +51,7 @@ test('File Lens handles custom editor files, hover, selection and stale response
 test('manifest exposes only File Lens settings and command IDs', () => {
   const configuration = manifest.contributes.configuration;
   assert.equal(configuration.title, 'File Lens');
-  assert.equal(Object.keys(configuration.properties).length, 9);
+  assert.equal(Object.keys(configuration.properties).length, 10);
   for (const key of Object.keys(configuration.properties)) assert.match(key, /^fileLens\./);
   assert.deepEqual(manifest.contributes.commands.map(command => command.command), ['fileLens.showDetails', 'fileLens.copyFileName', 'fileLens.copyFilePath', 'fileLens.copyFullInfo']);
   assert.deepEqual(manifest.contributes.menus['explorer/context'].map(command => command.command), ['fileLens.showDetails', 'fileLens.copyFileName', 'fileLens.copyFilePath', 'fileLens.copyFullInfo']);
@@ -76,13 +81,13 @@ test('copy commands use fresh targets and handle unavailable files and clipboard
     Module._load = function(request, ...args) { return request === 'vscode' ? vscode : original.call(this, request, ...args); };
     extension = require('../extension'); extension.activate({ subscriptions: [] });
     await new Promise(resolve => setImmediate(resolve));
-    assert.deepEqual(Object.keys(commands), [...manifest.contributes.commands.map(command => command.command), 'fileLens.copyHoverInfo']);
+    assert.deepEqual(Object.keys(commands), [...manifest.contributes.commands.map(command => command.command), 'fileLens.copyHoverInfo', 'fileLens.openSettings']);
     active = uri('new.txt'); // No status refresh: the cached metadata still describes old.txt.
     await commands['fileLens.copyFileName'](); assert.equal(writes.at(-1), 'new.txt');
     await commands['fileLens.copyFilePath'](); assert.equal(writes.at(-1), '/new.txt');
     size = 2048;
     await commands['fileLens.copyFullInfo']();
-    assert.match(writes.at(-1), /File: new.txt/);
+    assert.match(writes.at(-1), /File name: new.txt/);
     assert.match(writes.at(-1), /Size in bytes: 2048/);
     assert.match(writes.at(-1), /Gzipped:/); assert.match(writes.at(-1), /Brotli:/);
     await commands['fileLens.copyHoverInfo']('previous.txt', 'Path');
