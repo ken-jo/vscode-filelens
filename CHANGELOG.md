@@ -1,3 +1,9 @@
+## 3.3.12 - Copy directly from the status bar popup
+
+- Add a Copy action beside each displayed field and a Copy all action beside the title.
+- Keep Copy all on one line and let long paths wrap without changing the copied value.
+- Restore extension loading, clipboard commands, and regression checks.
+
 ## 3.3.8 - Remove obsolete code and tooling
 
 - Remove the unused output-channel table renderer and its tests.

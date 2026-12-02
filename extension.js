@@ -6,6 +6,7 @@ const { promisify } = require('util');
 const gzip = promisify(zlib.gzip);
 const brotli = promisify(zlib.brotliCompress);
 const MAX_COMPRESSION_BYTES = 16 * 1024 * 1024;
+const COPY_HOVER_COMMAND = 'fileLens.copyHoverInfo';
 
 let statusBarItem, config, currentInfo, requestId = 0;
 
@@ -44,12 +45,26 @@ async function addCompression(info, useGzip, useBrotli) {
 
 function updateTooltip(info) {
   const tooltip = new vscode.MarkdownString();
-  tooltip.appendMarkdown('**File Lens**\n\n');
+  tooltip.supportHtml = true;
+  tooltip.isTrusted = { enabledCommands: [COPY_HOVER_COMMAND] };
+  const copyLink = (title, field) => {
+    const args = encodeURIComponent(JSON.stringify([info.uri.toString(), field]));
+    const label = title.replaceAll(' ', '&nbsp;');
+    // The native hover sanitizer allows themed span fills, but strips borders.
+    const style = 'color:var(--vscode-badge-foreground);background-color:var(--vscode-badge-background);display:inline-block;border-radius:4px;';
+    return `<a href="command:${COPY_HOVER_COMMAND}?${args}"><span style="${style}">&nbsp;${label}&nbsp;</span></a>`;
+  };
+  tooltip.appendMarkdown('<table width="100%"><tbody>');
+  tooltip.appendMarkdown(`<tr><td><strong>File Lens</strong></td><td align="right">${copyLink('Copy all', null)}</td></tr>`);
+  tooltip.appendMarkdown('<tr><td colspan="2"><hr></td></tr>');
   for (const [label, value] of rows(info)) {
-    tooltip.appendMarkdown(`**${label}**  \n`);
-    tooltip.appendText(value);
-    tooltip.appendMarkdown('\n\n');
+    // Keep long segments wrappable and treat all file metadata as literal text.
+    const display = value.replace(/[\r\n]/g, ' ').replace(/\S{24}(?=\S)/gu, '$&\u200b');
+    const escaped = display.replace(/[&<>|\[\]\\*_~`!:@]/g,
+      character => `&#${character.charCodeAt(0)};`);
+    tooltip.appendMarkdown(`<tr><td><strong>${label}</strong><br>${escaped}</td><td align="right">${copyLink('Copy', label)}</td></tr>`);
   }
+  tooltip.appendMarkdown('</tbody></table>');
   statusBarItem.tooltip = tooltip;
 }
 
@@ -117,34 +132,54 @@ async function showDetails(uri) {
   if (!info) { vscode.window.showInformationMessage('File Lens: No file information available.'); return; }
   info = { ...info };
   await addCompression(info, config.showGzip, config.showBrotli);
-  const escape = value => String(value).replace(/[&<>"']/g, character => ({ '&': '&', '<': '<', '>': '>', '"': '"', "'": ''' })[character]);
+  const escape = value => String(value).replace(/[&<>"']/g, character => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[character]);
   const panel = vscode.window.createWebviewPanel('fileLens.details', 'File Lens', vscode.ViewColumn.Active, { enableScripts: false });
   panel.webview.html = `<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'"><style>body{color:var(--vscode-foreground);font-family:var(--vscode-font-family);padding:24px}main{max-width:600px;margin:auto;background:var(--vscode-editorWidget-background);border:1px solid var(--vscode-editorWidget-border);border-radius:8px;padding:20px}h1{font-size:1.2em;margin:0 0 18px}dl{margin:0}div{border-top:1px solid var(--vscode-panel-border);padding:10px 0}dt{font-weight:600;margin-bottom:4px}dd{margin:0;overflow-wrap:anywhere;user-select:text}</style></head><body><main><h1>File Lens</h1><dl>${rows(info).map(([label,value]) => `<div><dt>${escape(label)}</dt><dd>${escape(value)}</dd></div>`).join('')}</dl></main></body></html>`;
 }
 
-async function copyFileName(uri) {
-  const info = uri ? await loadInfo(uri) : currentInfo;
+async function copyInfo(uri, kind, field) {
+  let info;
+  try { info = await loadInfo(uri || activeUri()); } catch (_) { info = undefined; }
   if (!info) { vscode.window.showInformationMessage('File Lens: No file information available.'); return; }
-  await vscode.env.clipboard.writeText(info.name);
-  vscode.window.showInformationMessage('File Lens: File name copied to clipboard.');
+  let text, label;
+  if (kind === 'name') {
+    text = info.name;
+    label = 'File name';
+  } else if (kind === 'path') {
+    text = info.uri.fsPath || info.uri.toString();
+    label = 'File path';
+  } else if (kind === 'field') {
+    if (field === 'Gzipped' || field === 'Brotli') {
+      await addCompression(info, field === 'Gzipped', field === 'Brotli');
+    }
+    const row = rows(info).find(([key]) => key === field);
+    if (!row) {
+      vscode.window.showInformationMessage('File Lens: File information is no longer available.');
+      return;
+    }
+    [label, text] = row;
+  } else {
+    await addCompression(info, config.showGzip, config.showBrotli);
+    text = getFullInfoText(info);
+    label = 'Full file information';
+  }
+  try {
+    await vscode.env.clipboard.writeText(text);
+    vscode.window.showInformationMessage(`File Lens: ${label} copied to clipboard.`);
+  } catch (_) {
+    vscode.window.showInformationMessage('File Lens: Could not write to the clipboard.');
+  }
 }
 
-async function copyFilePath(uri) {
-  const info = uri ? await loadInfo(uri) : currentInfo;
-  if (!info) { vscode.window.showInformationMessage('File Lens: No file information available.'); return; }
-  const filePath = info.uri.fsPath || info.uri.toString();
-  await vscode.env.clipboard.writeText(filePath);
-  vscode.window.showInformationMessage('File Lens: File path copied to clipboard.');
-}
+function copyFileName(uri) { return copyInfo(uri, 'name'); }
+function copyFilePath(uri) { return copyInfo(uri, 'path'); }
+function copyFullInfo(uri) { return copyInfo(uri, 'full'); }
 
-async function copyFullInfo(uri) {
-  const info = uri ? await loadInfo(uri) : currentInfo;
-  if (!info) { vscode.window.showInformationMessage('File Lens: No file information available.'); return; }
-  info = { ...info };
-  await addCompression(info, config.showGzip, config.showBrotli);
-  const fullInfo = getFullInfoText(info);
-  await vscode.env.clipboard.writeText(fullInfo);
-  vscode.window.showInformationMessage('File Lens: Full file information copied to clipboard.');
+function copyHoverInfo(uriText, field) {
+  if (typeof uriText !== 'string' || (field !== null && typeof field !== 'string')) return;
+  let uri;
+  try { uri = vscode.Uri.parse(uriText, true); } catch (_) { return; }
+  return copyInfo(uri, field === null ? 'full' : 'field', field);
 }
 
 function activate(context) {
@@ -153,6 +188,7 @@ function activate(context) {
     vscode.commands.registerCommand('fileLens.copyFileName', copyFileName),
     vscode.commands.registerCommand('fileLens.copyFilePath', copyFilePath),
     vscode.commands.registerCommand('fileLens.copyFullInfo', copyFullInfo),
+    vscode.commands.registerCommand(COPY_HOVER_COMMAND, copyHoverInfo),
     vscode.workspace.onDidSaveTextDocument(updateStatusBarItem),
     vscode.workspace.onDidChangeConfiguration(updateConfig),
     vscode.window.onDidChangeActiveTextEditor(updateStatusBarItem),
