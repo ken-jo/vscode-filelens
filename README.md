@@ -12,6 +12,8 @@ Check a file's size, type, creation time, modification time and path without lea
 
 Open a file and hover over its size in the status bar. File Lens brings the file name, readable size, type, timestamps and path together in one tooltip. The creation date can also appear beside the size.
 
+Click **Copy** on the right of any field to copy its value, or **Copy all** beside the File Lens title to copy the file's full information.
+
 ![Real VS Code screenshot: File Lens status-bar hover with file size, type and timestamps. The path is masked.](docs/screenshots/statusbar-hover.png)
 
 ### Open the full details

@@ -22,6 +22,14 @@ test('File Lens handles custom editor files, hover, selection and stale response
     await new Promise(resolve => setImmediate(resolve));
     assert.deepEqual([...requestedSettings].sort(), Object.keys(manifest.contributes.configuration.properties).map(key => key.replace(/^fileLens\./, '')).sort());
     assert.equal(item.visible, true); assert.match(item.tooltip.value, /sheet.xlsx/); assert.match(item.tooltip.value, /Created/);
+    assert.deepEqual(item.tooltip.isTrusted.enabledCommands, ['fileLens.copyHoverInfo']);
+    assert.match(item.tooltip.value, /<strong>File Lens<\/strong>.*Copy&nbsp;all/);
+    assert.match(item.tooltip.value, /<td colspan="2"><hr>/);
+    const targets = [...item.tooltip.value.matchAll(/command:fileLens\.copyHoverInfo\?([^"]*)/g)]
+      .map(match => JSON.parse(decodeURIComponent(match[1])));
+    assert.deepEqual(targets.at(-1), ['/sheet.xlsx', 'Path']);
+    assert.deepEqual(targets[0], ['/sheet.xlsx', null]);
+    assert.ok(item.tooltip.value.includes('<strong>Path</strong><br>/sheet.xlsx</td><td align="right">'));
     await callbacks.command(); assert.match(displayed.webview.html, /sheet.xlsx/); assert.equal(item.command, 'workbench.action.showHover');
     await callbacks.command(uri('presentation.pptx')); assert.match(displayed.webview.html, /presentation.pptx/);
     tabs.activeTabGroup.activeTab.input.uri = uri('slow.pptx'); const slow = callbacks.tabs();
@@ -50,7 +58,7 @@ test('copy commands use fresh targets and handle unavailable files and clipboard
   let active = uri('old.txt'), size = 1024, failClipboard = false;
   const tabGroups = { activeTabGroup: { get activeTab() { return { input: { uri: active } }; } }, onDidChangeTabs() { return {}; }, onDidChangeTabGroups() { return {}; } };
   const vscode = {
-    FileType: { File: 1 }, StatusBarAlignment: { Left: 1, Right: 2 },
+    Uri: { parse: uri }, FileType: { File: 1 }, StatusBarAlignment: { Left: 1, Right: 2 },
     MarkdownString: class { appendMarkdown() {} appendText() {} },
     env: { clipboard: { async writeText(value) { if (failClipboard) throw new Error('clipboard unavailable'); writes.push(value); } } },
     window: { tabGroups, createStatusBarItem() { return { show() {}, hide() {}, dispose() {} }; }, onDidChangeActiveTextEditor() { return {}; }, showInformationMessage(message) { messages.push(message); } },
@@ -68,7 +76,7 @@ test('copy commands use fresh targets and handle unavailable files and clipboard
     Module._load = function(request, ...args) { return request === 'vscode' ? vscode : original.call(this, request, ...args); };
     extension = require('../extension'); extension.activate({ subscriptions: [] });
     await new Promise(resolve => setImmediate(resolve));
-    assert.deepEqual(Object.keys(commands), manifest.contributes.commands.map(command => command.command));
+    assert.deepEqual(Object.keys(commands), [...manifest.contributes.commands.map(command => command.command), 'fileLens.copyHoverInfo']);
     active = uri('new.txt'); // No status refresh: the cached metadata still describes old.txt.
     await commands['fileLens.copyFileName'](); assert.equal(writes.at(-1), 'new.txt');
     await commands['fileLens.copyFilePath'](); assert.equal(writes.at(-1), '/new.txt');
@@ -77,6 +85,10 @@ test('copy commands use fresh targets and handle unavailable files and clipboard
     assert.match(writes.at(-1), /File: new.txt/);
     assert.match(writes.at(-1), /Size in bytes: 2048/);
     assert.match(writes.at(-1), /Gzipped:/); assert.match(writes.at(-1), /Brotli:/);
+    await commands['fileLens.copyHoverInfo']('previous.txt', 'Path');
+    assert.equal(writes.at(-1), '/previous.txt');
+    await commands['fileLens.copyHoverInfo']('previous.txt', 'Size');
+    assert.equal(writes.at(-1), '2 KiB');
     for (const name of ['copyFileName', 'copyFilePath', 'copyFullInfo']) {
       await commands['fileLens.' + name](uri('selected.txt'));
       assert.match(writes.at(-1), /selected.txt/);
