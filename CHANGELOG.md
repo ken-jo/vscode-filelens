@@ -1,3 +1,7 @@
+## 3.3.14 - Refresh the Marketplace screenshots
+
+- Show the current popup with copy icons and the Settings shortcut in the extension overview.
+
 ## 3.3.13 - Copy icons and popup settings
 
 - Show copy icons for the file name and full path by default.

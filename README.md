@@ -14,7 +14,7 @@ Open a file and hover over its size in the status bar. File Lens brings the file
 
 Use the copy icons to copy the file name or full path. The title row also has a **Copy all** icon and a gear that opens File Lens settings. Enable **Show Additional Copy Actions** to show copy icons beside the remaining fields.
 
-![Real VS Code screenshot: File Lens status-bar hover with file size, type and timestamps. The path is masked.](docs/screenshots/statusbar-hover.png)
+![File Lens status-bar popup with copy icons beside File name and Path, and Copy all and Settings icons in the title row.](docs/screenshots/statusbar-hover.png)
 
 ### Open the full details
 
@@ -28,7 +28,7 @@ Right-click a file and select **File Lens: Show File Information**. This is also
 
 ![Real VS Code screenshot: the File Lens command in a file's Explorer context menu.](docs/screenshots/explorer-context-menu.png)
 
-*These are cropped real VS Code desktop captures, not interface mockups. They use synthetic demo files and a fresh, unsigned-in profile. Path values are intentionally masked.*
+*These VS Code desktop captures use synthetic demo files in an isolated profile. The popup shows a synthetic path, and the path in the details view is masked.*
 
 ## Get started
 
@@ -88,7 +88,7 @@ For example, show both compressed sizes in the details view and move the status 
 ## Privacy and practical limits
 
 - **No account is required.** Metadata is read through VS Code's file-system API. Optional compression reads the file in the extension host; file contents are not sent to an external service.
-- **Paths may contain personal information.** Mask them before sharing your own screenshots. The documentation images above already have path values masked.
+- **Paths may contain personal information.** Mask them before sharing your own screenshots. The documentation images use synthetic or masked paths.
 - Unsaved files do not have on-disk metadata to display.
 - Creation dates depend on the file system and can reflect a copy rather than the original creation of the content. Unavailable timestamps are shown as **Unavailable** in details.
 - Some webview previews do not expose a source file URI. Use the Explorer context menu or open the source file instead.
